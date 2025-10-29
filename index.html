@@ -8,83 +8,50 @@
   <style>
     body {
       margin: 0;
-      padding: 0;
       background-color: #2e376c;
       min-height: 100vh;
       display: flex;
       justify-content: center;
       align-items: center;
     }
-    .cards-container {
-      width: 100%;
-      max-width: 1700px;
-      padding: 1rem;
-    }
     .card {
-      background-color: rgba(0, 0, 0, 0.75) !important;
+      background-color: rgba(0,0,0,0.75);
       color: white;
       border: none;
-      border-radius: 1.5rem;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+      border-radius: 1.2rem;
       overflow: hidden;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.6);
     }
     .card-img-top {
-      object-fit: cover;
       height: 250px;
+      object-fit: cover;
+      background-color: #111;
     }
-    .card-title {
-      font-size: 1.8rem;
-      font-weight: 700;
-    }
-    .card-body p.text-muted {
-      color: #4295f5 !important;
-      font-size: 1.2rem;
-      margin-bottom: 0.5rem;
-    }
-    .card-body hr {
-      border: 0;
-      border-top: 1px solid white;
-      margin: 0.5rem 0 1rem 0;
-      opacity: 0.8;
-    }
-    .label {
-      color: white;
-      font-weight: 600;
-    }
-    .hidden {
-      display: none !important;
-    }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="cards-container text-center">
-    <div id="cardsRow" class="row g-4 justify-content-center">
-      <p class="text-white text-center">Loading events...</p>
+  <div class="container py-4">
+    <div id="cardsRow" class="row g-4 justify-content-center text-center">
+      <p class="text-white">Loading events...</p>
     </div>
   </div>
 
   <script>
+    const campusApiId = "6e59c93d-46a1-4e46-96c4-047d153cc812"; // static for Westfield
+    const subdomain = "westfield";
+    const placeholder = "https://via.placeholder.com/500x320?text=Loading...";
+
     function formatDateTime(dateStr) {
-      const date = new Date(dateStr);
-      const options = { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' };
-      const datePart = date.toLocaleDateString(undefined, options);
-      let hours = date.getHours();
-      let minutes = date.getMinutes();
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      hours = hours % 12 || 12;
-      minutes = minutes < 10 ? '0' + minutes : minutes;
-      return `${datePart}, ${hours}:${minutes} ${ampm}`;
+      const d = new Date(dateStr);
+      return d.toLocaleString(undefined, {
+        weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+      });
     }
 
-    async function getCampusApiId() {
-      const res = await fetch('https://api.presence.io/westfield/v1/app/campus');
-      const data = await res.json();
-      return data.apiId;
-    }
-
-    async function getEventImage(subdomain, eventUri) {
+    async function getEventImage(uri) {
       try {
-        const res = await fetch(`https://api.presence.io/${subdomain}/v1/events/${eventUri}`);
+        const res = await fetch(`https://api.presence.io/${subdomain}/v1/events/${uri}`);
         if (!res.ok) return null;
         const data = await res.json();
         return data.photoUriWithVersion || data.photoUri || null;
@@ -93,97 +60,64 @@
       }
     }
 
-    // Wait until an image fully loads (resolves when loaded or errored)
-    function loadImage(url) {
-      return new Promise(resolve => {
-        const img = new Image();
-        img.onload = () => resolve(url);
-        img.onerror = () => resolve(null);
-        img.src = url;
-      });
-    }
-
     async function loadEvents() {
-      const apiUrl = 'https://api.presence.io/westfield/v1/events';
-      const subdomain = 'westfield';
+      const res = await fetch(`https://api.presence.io/${subdomain}/v1/events`);
+      const events = await res.json();
+      const now = new Date();
+      const upcoming = events
+        .filter(e => new Date(e.startDateTimeUtc) > now)
+        .sort((a,b) => new Date(a.startDateTimeUtc) - new Date(b.startDateTimeUtc))
+        .slice(0, 9);
 
-      try {
-        const campusApiId = await getCampusApiId();
-        const res = await fetch(apiUrl);
-        const eventsArray = await res.json();
+      const container = document.getElementById("cardsRow");
+      container.innerHTML = "";
 
-        const now = new Date();
-        const upcomingEvents = (eventsArray || [])
-          .filter(event => new Date(event.startDateTimeUtc) > now)
-          .sort((a, b) => new Date(a.startDateTimeUtc) - new Date(b.startDateTimeUtc))
-          .slice(0, 9);
-
-        const container = document.getElementById('cardsRow');
-        container.innerHTML = '';
-
-        if (upcomingEvents.length === 0) {
-          container.innerHTML = '<p class="text-white text-center">No upcoming events.</p>';
-          return;
-        }
-
-        // Step 1: Get all image URIs
-        const imageUris = await Promise.all(
-          upcomingEvents.map(event => getEventImage(subdomain, event.uri))
-        );
-
-        // Step 2: Build full URLs
-        const imageUrls = imageUris.map(uri =>
-          uri ? `https://westfield-cdn.presence.io/event-photos/${campusApiId}/${uri}`
-               : 'https://via.placeholder.com/500x320?text=No+Image'
-        );
-
-        // Step 3: Preload all images before showing cards
-        await Promise.all(imageUrls.map(loadImage));
-
-        // Step 4: Now render cards
-        upcomingEvents.forEach((event, index) => {
-          const imageUrl = imageUrls[index];
-          const col = document.createElement('div');
-          col.className = `col-12 col-md-6 col-lg-4 card-wrapper ${index >= 3 ? 'hidden' : ''}`;
-
-          col.innerHTML = `
-            <div class="card h-100">
-              <img src="${imageUrl}" onerror="this.src='https://via.placeholder.com/500x320?text=No+Image'" class="card-img-top" alt="${event.eventName}" />
-              <div class="card-body d-flex flex-column">
-                <h5 class="card-title">${event.eventName}</h5>
-                <hr />
-                <p class="text-muted mb-1"><span class="label">Date:</span> ${formatDateTime(event.startDateTimeUtc)}</p>
-                ${event.location ? `<p class="text-muted mb-1"><span class="label">Location:</span> ${event.location}</p>` : ''}
-                ${event.organizationName ? `<p class="text-muted mb-2"><span class="label">Org:</span> ${event.organizationName}</p>` : ''}
-              </div>
-            </div>
-          `;
-          container.appendChild(col);
-        });
-
-        // Step 5: Delay rotation until everything is stable
-        const cards = container.querySelectorAll('.card-wrapper');
-        let currentStart = 0;
-
-        setTimeout(() => {
-          setInterval(() => {
-            cards.forEach(card => card.classList.add('hidden'));
-            currentStart = (currentStart + 3) % cards.length;
-            for (let i = currentStart; i < currentStart + 3; i++) {
-              if (cards[i]) cards[i].classList.remove('hidden');
-            }
-          }, 18000);
-        }, 5000); // wait 5s before first rotation
-
-      } catch (err) {
-        console.error(err);
-        document.getElementById('cardsRow').innerHTML =
-          '<p class="text-danger text-center">Failed to load events.</p>';
+      if (!upcoming.length) {
+        container.innerHTML = `<p class="text-white">No upcoming events.</p>`;
+        return;
       }
+
+      // Render placeholders immediately
+      upcoming.forEach((event, i) => {
+        const col = document.createElement("div");
+        col.className = `col-12 col-md-6 col-lg-4 card-wrapper ${i >= 3 ? "hidden" : ""}`;
+        col.innerHTML = `
+          <div class="card h-100">
+            <img src="${placeholder}" class="card-img-top" alt="">
+            <div class="card-body">
+              <h5 class="card-title">${event.eventName}</h5>
+              <hr />
+              <p>${formatDateTime(event.startDateTimeUtc)}</p>
+              ${event.location ? `<p>${event.location}</p>` : ""}
+            </div>
+          </div>`;
+        container.appendChild(col);
+
+        // Lazy load real image
+        getEventImage(event.uri).then(uri => {
+          if (uri) {
+            const imgUrl = `https://westfield-cdn.presence.io/event-photos/${campusApiId}/${uri}`;
+            col.querySelector("img").src = imgUrl;
+          } else {
+            col.querySelector("img").src = "https://via.placeholder.com/500x320?text=No+Image";
+          }
+        });
+      });
+
+      // Cycle cards
+      const cards = container.querySelectorAll(".card-wrapper");
+      let current = 0;
+      setInterval(() => {
+        cards.forEach(c => c.classList.add("hidden"));
+        current = (current + 3) % cards.length;
+        for (let i = current; i < current + 3; i++) {
+          if (cards[i]) cards[i].classList.remove("hidden");
+        }
+      }, 18000);
     }
 
     loadEvents();
-    setInterval(loadEvents, 12 * 60 * 60 * 1000);
+    setInterval(loadEvents, 4 * 60 * 60 * 1000); // refresh every 4h
   </script>
 </body>
 </html>
